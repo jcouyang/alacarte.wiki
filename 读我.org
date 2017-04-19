@@ -86,7 +86,7 @@ yarn add alacarte.js
 ** 为什么
 如果把Action看成表达式，Reducer看成解释器，就会出现 [[https://en.wikipedia.org/wiki/Expression_problem][表达式问题]] ，一旦要添加新的表达式，就躲不过要修改之前的定义。
 
-[[[[https://oleksandrmanzyuk.files.wordpress.com/2014/06/wpid-2014-06-19-232942.png]]]]
+[[https://oleksandrmanzyuk.files.wordpress.com/2014/06/wpid-2014-06-19-232942.png]]
 
  [[http://citeseerx.ist.psu.edu/viewdoc/download;jsessionid=4B1BB52114FB29D3169B1761C3FBFF15?doi=10.1.1.101.4131&rep=rep1&type=pdf][Data Types à la Carte]] 和 [[https://oleksandrmanzyuk.wordpress.com/2014/06/18/from-object-algebras-to-finally-tagless-interpreters-2/][From Object Algebras to Finally Tagless Interpreters]] 对表达式问题的解释都比我要好，推荐英文好的看一看
 
