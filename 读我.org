@@ -1,184 +1,210 @@
 * /Data types à la carte/ in JavaScript
 
-It's pretty funny though, this is a simple implementation that port [[http://citeseerx.ist.psu.edu/viewdoc/download;jsessionid=4B1BB52114FB29D3169B1761C3FBFF15?doi=10.1.1.101.4131&rep=rep1&type=pdf][/Data Types à la Carte]]/ (it would be awfully help if you can read this paper first) from Haskell to JavaScript. It will solve the particular problem in [[https://github.com/reactive-react/react-most][react-most]] but you can use this technique with any other flux e.g. redux or DSL(expression + interpreter)
-** Install
+#+BEGIN_QUOTE
+à la carte 意思是可以分开点的菜，跟 omakase 意思刚好相反。
+#+END_QUOTE
+
+这是一个简单的 [[http://citeseerx.ist.psu.edu/viewdoc/download;jsessionid=4B1BB52114FB29D3169B1761C3FBFF15?doi=10.1.1.101.4131&rep=rep1&type=pdf][Data Types à la Carte]] (如果英文好推荐读一下) 的JavaScript。实际上只是论文中的Haskell翻译成 PureScript，再编译成 JavaScript，因为类型系统的部分会在编译时丢失，所以我在上面又加了一层，把类型系统做的事情搬到了JavaScript的运行时。
+
+搬到JavaScript后，可以解决各种 flux 的分支问题，因为不管是哪种*ux，都可以归类为定义表达式和翻译表达式的过程。不论是我写的 [[https://github.com/reactive-react/react-most][react-most]] 还是 redux，都会面临定义Action和switch case Action的厄运，而这种定义和switch case就会破坏开放封闭原则。导致多加一个action需要打开之前写的代码进行修改，而不能只是简单的添加。
+
+** 安装
 #+BEGIN_SRC sh
 yarn add alacarte.js
 #+END_SRC
 
-** Why
-The problem of react-most of any flux is that when a Action is dispatched, something like =reducer= will have to evaluate it and produce something to change state.
-
-This means, you have to define all your Actions in one place so that any reducer can switch on them. e.g. in react-most [[https://github.com/reactive-react/react-most/blob/master/examples/counter/src/app.jsx#L18][there is a big switch]], you've probably see lot of these in redux as well.
-
-It's global thing, anyone want to add a new Action will have to change it.
-
-[[https://en.wikipedia.org/wiki/Expression_problem][The Expression Problem]] that Data Types à la Carte try to solve is pretty much the same as our problem if we map the concept of =Action= to =Expression=, and =Reducer= to =Interpreter=.
-
-
-** How
-With Data Types à la Carte, we now can define Actions anywhere, anytime, further more, it'll let us finally get rid of ugly switch case.
-
-note the difference here
-
-- before
-#+BEGIN_SRC js
-    sink$: intent$.map(intent => {
-      switch (intent.type) {
-        case 'inc':
-          return state => ({ count: state.count + 1 });
-        case 'dec':
-          return state => ({ count: state.count - 1 });
-        default:
-          return _ => _;
+** 太长不读;
+*** 之前 (The Expression Problem)
+#+BEGIN_SRC diff
+  const Intent = Type({
+    Inc: [Number],
+    Dec: [Number],
++   Mult: [Number],
+  })
+  const increasable = connect(intent$ => {
+    return {
+      sink$: intent$.map(Intent.case({
+        Inc: (v) => over(lensCount, x=>x+v),
+        Dec: (v) => over(lensCount, x=>x-v),
++       Mult: (v) => over(lensCount, x=>x*v),
+        _: () => identity
+      })),
+      actions: {
+        inc: Intent.Inc,
+        dec: Intent.Dec,
++       mult: Intent.Mult
+      }
     }
+  })
 #+END_SRC
 
-- after
-#+BEGIN_SRC js
-  let interpreter = interpreterFrom([evalLit, evalAdd, evalOver])
-  sink$: intent$.filter(supTypeSameAs(injector))
-      .map(interpretExpr(interpreter))
+*** 之后 (Data Types a la carte)
+#+BEGIN_SRC diff
+  const {Add} = Expr.create({ Add: ['fn'] })
+  const evalAdd = interpreterFor(Add, function (v) {
+    return x => x + v.fn(x)
+  });
+
+  const evalVal = interpreterFor(Val, function (v) {
+    return ()=> v.value
+  });
+
+  const evalOver = interpreterFor(Over, function (v) {
+    let newstate = {}
+    let prop = v.prop()
+    return state => (newstate[prop] = v.fn(state[prop]), newstate)
+  });
+
+- let interpreter = interpreterFrom([evalLit, evalAdd, evalOver])
+- let injector = injectorFrom([Val, Add, Over])
+- let [val, add, over] = injector.inject()
+
++ const {Mult} = Expr.create({ Mult: ['fn'] })
++ const evalMult = interpreterFor(Mult, function (v) {
++   return x => x * v.fn(x)
++ });
+
++ let injector = injectorFrom([Val, Add, Over, Mult])
++ let interpreter = interpreterFrom([evalLit, evalAdd, evalOver, evalMult])
++ let [val, add, over, mult] = injector.inject()
+
+  const counterable = connect((intent$) => {
+    return {
+      sink$: intent$.filter(isInjectedBy(injector))
+                    .map(interpretExpr(interpreter)),
+      inc: v => over(val('count'), add(val(v))),
+      dec: v => over(val('count'), add(val(-v))),
++     mult: v => over(val('count'), mult(val(v))),
+    }
+  })
 #+END_SRC
 
-with Data Types à la Carte, you reducer will be "Type" safe and declarative. You'll probably confuse what the hell is =subTypeSameAs= or =injector=, I'll explain this further but now you should able to see the logic is pretty declarative and straightforward here.
+*** 例子
+- [[https://reactive-react.github.io/react-most/examples/alacarte/public/][试试!]]
+- [[https://github.com/reactive-react/react-most/tree/master/examples/alacarte][源码]]
 
-#+BEGIN_QUOTE
-it just filter from all the =Expressions= where they only the same =Type= as =injector=, then interpret these expressions with =interpreter=
-#+END_QUOTE
+** 为什么
+如果把Action看成表达式，Reducer看成解释器，就会出现 [[https://en.wikipedia.org/wiki/Expression_problem][表达式问题]] ，一旦要添加新的表达式，就躲不过要修改之前的定义。
 
-** Expression
-the way writing Action like this is wrong
+[[[[https://oleksandrmanzyuk.files.wordpress.com/2014/06/wpid-2014-06-19-232942.png]]]]
+
+ [[http://citeseerx.ist.psu.edu/viewdoc/download;jsessionid=4B1BB52114FB29D3169B1761C3FBFF15?doi=10.1.1.101.4131&rep=rep1&type=pdf][Data Types à la Carte]] 和 [[https://oleksandrmanzyuk.wordpress.com/2014/06/18/from-object-algebras-to-finally-tagless-interpreters-2/][From Object Algebras to Finally Tagless Interpreters]] 对表达式问题的解释都比我要好，推荐英文好的看一看
+
+
+
+** 怎么用
+有了 Data Types à la Carte, 我们可以在任何地方定义表达式，在任何地方定义表达式的解释器，只需要在最后使用时，给定表达式用到的类型。
+
+*** 定义表达式
+
 #+BEGIN_SRC js
- inc: () => ({ type: 'inc' }),
- dec: () => ({ type: 'dec' }),
+let {Add, Over} = Expr.create({
+  Add: ['fn'],
+  Over: ['prop', 'fn']
+})
 #+END_SRC
-- it's not type safe, string could be wrong and not uniq
-- describe action at business level is wrong, if your business is complicated, imagine how many Action you'll end up writing.
-- reducer has to do two jobs at this point, interpret action, do business logic.
+=Add= 是表达式类型名字，=['fn']= 表示该数据类型参数，叫 =fn= 。
 
-Let's fix how we define Action with the concept of Expression
+=Over= 也一样，第一个是 =prop= 第二个是 =fn=
+
+*** 解释器
+然后，定义表达式类型的解释器
 #+BEGIN_SRC js
-      inc: () => over(lit('count'), add(lit(1))), // you can compose expressions to achieve your bussiness
-      dec: () => over(lit('count'), add(lit(-1)))
-#+END_SRC
-here we have 3 dsl, =over=, =add=, =lit=, they're not business code like just inc or dec counter, they are DSLs, you can compose these DSLs to achieve any business that they can represent.
-
-e.g. i can simple write a new action =inc2= with define any new type =over(lit('count'), add(lit(2)))=
-
-but for now, forget about =Over= which should be concept from =Lens=. let's see how to construct a simple Expr that can only increase and decrease the counter
-#+BEGIN_SRC js
-      inc: () => add(lit(1)), // you can compose expressions to achieve your bussiness
-      dec: () => add(lit(-1))
-#+END_SRC
-
-first, we need ADT for
-#+BEGIN_SRC js
-function Add(value0) {
-  this.value0 = value0
-}
-
-function Lit(value0) {
-  this.value0 = value0
-}
-#+END_SRC
-
-then, implement their Functor instances
-#+BEGIN_SRC js
-const functorLit = new Functor(f => v => new Lit(v.value0))
-const functorAdd = new Functor(f => v => new Add(f(v.value0)))
-#+END_SRC
-
-** Injector
-create injector from these functor types
-#+BEGIN_SRC js
-let injector = injectorFrom([functorLit, functorAdd])
-#+END_SRC
-
-this means injector can inject any type in =[functorLit, functorAdd]=
-
-now
-#+BEGIN_SRC js
-injector(functorLit) // will have type Lit :<: (Lit :+: Add)
-#+END_SRC
-
-so if you =inject= a =Lit= with this type of injector, you will get a =Expr= of type =Expr (Lit :+: Add)=
-
-now let's inject each type into the injector
-#+BEGIN_SRC js
-let add = injectAdd(injector)
-let lit = injectLit(injector)
-#+END_SRC
-
-** Interpreter
-Instances of Interpreters, all expressions can eval into a function that take existing count and return a new count
-#+BEGIN_SRC js
-const evalAdd = interpreterFor(functorAdd, function (v) {
-  return count => count + v.value0(count)
+// Instances of Interpreters
+const evalAdd = interpreterFor(Add, function (v) {
+  return x => x + v.fn(x)
 });
 
-const evalLit = interpreterFor(functorLit, function (v) {
-  return count => v.value0
+const evalVal = interpreterFor(Val, function (v) {
+  return ()=> v.value
+});
+
+const evalOver = interpreterFor(Over, function (v) {
+  let newstate = {}
+  let prop = v.prop()
+  return state => (newstate[prop] = v.fn(state[prop]), newstate)
 });
 #+END_SRC
 
-Compose a Interpreter which can interpret Lit, Add
+=Val= 类型唯一特殊的类型，所以 alacarte.js 自带，你不需要定义，只需要 =import {Val} from 'alacarte.js'= ，然后实现它的解释器就好。Val的参数名一定叫 value。
+
+组合这些解释器，就会得到一个能解释由 Val :+: Add :+: Over 三种类型的表达式
 #+BEGIN_SRC js
-let interpreter = interpreterFrom([evalLit, evalAdd])
+let interpreter = interpreterFrom([evalVal, evalAdd， evalOver])
+#+END_SRC
+*** 注射器 ������
+要将单个表达式类型注入到 Val :+: Add :+: Over 类型，需要注射器的支持
+#+BEGIN_SRC js
+let injector = injectorFrom([Val, Add, Over])
 #+END_SRC
 
-** Add a new Expression Mult
-after all this, let's see how easy to add a new expression with modify any of the existing expressions and there interpreter
+现在注射器 injector 可以将表达式注入到 Val :+: Add :+: Over 内
 
-- a ADT of Mult
 #+BEGIN_SRC js
-function Mult(a) {
-  this.value0 = a
-}
+let [val, add, over] = injector.inject()
 #+END_SRC
 
-- functor instance
+调用注射器的 inject 方法，会得到注射好的表达式构造函数，这些构造函数分别被注射成类型约束
 #+BEGIN_SRC js
-const functorMult = new Functor(f => v => new Mult(f(v.value0))
+val :: (Val :<: (Val :+: Add :+: Over)) => Num -> Expr Val :+: Add :+: Over
+add :: (Add :<: (Val :+: Add :+: Over)) => Expr Val :+: Add :+: Over -> Expr Val :+: Add :+: Over
+over :: (Over :<: (Val :+: Add :+: Over)) => Expr Val :+: Add :+: Over -> Expr Val :+: Add :+: Over -> Expr Val :+: Add :+: Over
 #+END_SRC
+约束 (Val :<: (Val :+: Add :+: Over)) 的意思是 Val 可以注入到 (Val :+: Add :+: Over)，保证类型安全
 
-- interpreter
+** 添加表达式
+先在，来看看新加一个表达式 Mult 如何不影响以前的表达式和解释器定义
 #+BEGIN_SRC js
-const evalMult = interpreterFor(functorMult, function (v) {
-  return count => count * v.value0(count)
+let {Mult} = Expr.create({
+  Mult: ['fn'],
+})
+const evalMult = interpreterFor(Mult, function (v) {
+  return x => x * v.fn(x)
 });
-let interpreter = interpreterFrom([evalLit, evalAdd, evalMult])
+
 #+END_SRC
 
-- injector
+这样就定义完了 Mult 类型与其解释器，不需要修改之前的代码，而只需要在使用时，使用带 Mult 的注射器生成的表达式构造函数构造表达式就好。
 #+BEGIN_SRC js
-let injector = injectorFrom([functorLit, functorAdd, evalfunctorMult])
-function injectMult(injector) {
-  return (a) => inject(injector(functorMult))(new Mult(a))
-}
-let mult = injectMult(injector)
+let interpreter = interpreterFrom([evalVal, evalAdd， evalOver, evalMult])
+let injector = injectorFrom([Val, Add, Over, Mult])
+let [val, add, over, mult] = injector.inject()
 #+END_SRC
 
-
-- interpret
+然后就可以开始组合表达式了。
 #+BEGIN_SRC js
-let expr = add(mult(lit(2))) // count + (count * 2)
-interpretExpr(interpreter)(expr)
+let expr = over(val('count'), mult(val(4)))
 #+END_SRC
 
-Nothing has been modify in existing code, a new expression and it's interpreter just works now.
+JS 在使用时会稍微啰嗦，因为类型系统做的事情需要手动做一些，想Haskell只需要
 
-** a new Interpreter
-say we want another interpreter for the expr, like printer
+#+BEGIN_SRC haskell
+let x :: Expr (Add :+: Val :+: Mult) = add(mult(val(1), val(2)), val(3))
+#+END_SRC
+
+前面js干的 interpreterFrom 和 injectFrom 都可以由类型系统编译时推出来。
+
+*** 新加一个解释器
+比如说我们需要一个新的解释器，这个解释器会把表达式解释成字符串
 #+BEGIN_SRC js
-const printMult = interpreterFor(functorMult, v => `(count * ${v.value0})`)
-const printAdd = interpreterFor(functorAdd, v => `(count + ${v.value0})`)
-const printLit = interpreterFor(functorLit, v => `${v.value0}`)
-const printer = interpreterFrom([printLit, printAdd, printMult])
+const printAdd = interpreterFor(Add, function (v) {
+  return `(_ + ${v.fn})`
+});
+
+const printVal = interpreterFor(Val, function (v) {
+  return v.value.toString()
+});
+
+const printOver = interpreterFor(Over, function (v) {
+  return `over ${v.prop} do ${v.fn}`
+});
+
+const printMult = interpreterFor(Mult, function (v) {
+  return `(_ * ${v.fn})`
+});
 #+END_SRC
 
-interpert the expr will print out the expression
 #+BEGIN_SRC js
 interpretExpr(printer)(expr)
 #+END_SRC
-will print =count + (count * 2)=
+会打印出来 =count + (count * 2)=
