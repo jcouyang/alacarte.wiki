@@ -132,7 +132,7 @@ const evalOver = interpreterFor(Over, function (v) {
 #+BEGIN_SRC js
 let interpreter = interpreterFrom([evalVal, evalAdd， evalOver])
 #+END_SRC
-*** 注射器 ������
+*** 注射器 💉
 要将单个表达式类型注入到 Val :+: Add :+: Over 类型，需要注射器的支持
 #+BEGIN_SRC js
 let injector = injectorFrom([Val, Add, Over])
